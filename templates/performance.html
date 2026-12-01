@@ -1,0 +1,156 @@
+{% extends "base.html" %}
+{% block title %}Model Performance · Predictive Maintenance{% endblock %}
+
+{% macro pct(x) %}{{ "%.1f"|format(x * 100) }}%{% endmacro %}
+
+{% block content %}
+<header class="bg-dark text-white py-4">
+  <div class="container">
+    <h1 class="h2 fw-bold mb-1">Model Performance</h1>
+    <p class="text-white-50 mb-0">Results from training on the AI4I dataset (80/20 stratified split).</p>
+  </div>
+</header>
+
+<div class="container py-4">
+
+  <!-- Dataset -->
+  <div class="row g-3 mb-4 text-center">
+    <div class="col-6 col-md-3"><div class="card shadow-sm h-100"><div class="card-body">
+      <div class="fs-3 fw-bold">{{ "{:,}".format(m.dataset.rows) }}</div><div class="small text-muted">Rows (after removing duplicates)</div>
+    </div></div></div>
+    <div class="col-6 col-md-3"><div class="card shadow-sm h-100"><div class="card-body">
+      <div class="fs-3 fw-bold">{{ "{:,}".format(m.dataset.train_rows) }}</div><div class="small text-muted">Training rows</div>
+    </div></div></div>
+    <div class="col-6 col-md-3"><div class="card shadow-sm h-100"><div class="card-body">
+      <div class="fs-3 fw-bold">{{ "{:,}".format(m.dataset.test_rows) }}</div><div class="small text-muted">Testing rows</div>
+    </div></div></div>
+    <div class="col-6 col-md-3"><div class="card shadow-sm h-100"><div class="card-body">
+      <div class="fs-3 fw-bold">{{ "%.1f"|format(m.dataset.failures / m.dataset.rows * 100) }}%</div><div class="small text-muted">Failure rate</div>
+    </div></div></div>
+  </div>
+
+  <!-- Model comparison -->
+  <div class="card shadow-sm mb-4">
+    <div class="card-header bg-white fw-semibold"><i class="bi bi-trophy me-2"></i>Model Comparison (threshold 0.50)</div>
+    <div class="table-responsive">
+      <table class="table table-hover align-middle mb-0">
+        <thead class="table-light"><tr><th>Model</th><th>Accuracy</th><th>Precision</th><th>Recall</th><th>F1 Score</th></tr></thead>
+        <tbody>
+          {% for r in m.comparison %}
+          <tr {% if r.model == "Random Forest" %}class="table-warning"{% endif %}>
+            <td class="fw-semibold">{{ r.model }}
+              {% if r.model == "Random Forest" %}<span class="badge text-bg-warning ms-1">Used in app</span>{% endif %}
+            </td>
+            <td>{{ pct(r.accuracy) }}</td><td>{{ pct(r.precision) }}</td><td>{{ pct(r.recall) }}</td><td>{{ pct(r.f1) }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="row g-4 mb-4">
+    <!-- Threshold -->
+    <div class="col-lg-6">
+      <div class="card shadow-sm h-100">
+        <div class="card-header bg-white fw-semibold"><i class="bi bi-toggles me-2"></i>Threshold Tuning (validation set)</div>
+        <div class="table-responsive">
+          <table class="table table-hover align-middle mb-0">
+            <thead class="table-light"><tr><th>Threshold</th><th>Precision</th><th>Recall</th><th>F1 Score</th></tr></thead>
+            <tbody>
+              {% for r in m.thresholds %}
+              <tr {% if r.threshold == m.threshold %}class="table-success"{% endif %}>
+                <td class="fw-semibold">{{ "%.2f"|format(r.threshold) }}
+                  {% if r.threshold == m.threshold %}<span class="badge text-bg-success ms-1">Selected</span>{% endif %}
+                </td>
+                <td>{{ pct(r.precision) }}</td><td>{{ pct(r.recall) }}</td><td>{{ pct(r.f1) }}</td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- Final report + confusion matrix -->
+    <div class="col-lg-6">
+      <div class="card shadow-sm h-100">
+        <div class="card-header bg-white fw-semibold">
+          <i class="bi bi-grid-3x3-gap me-2"></i>Final Random Forest (threshold {{ m.threshold }})
+        </div>
+        <div class="card-body">
+          <h6 class="text-muted">Confusion Matrix (test set)</h6>
+          <table class="table table-bordered text-center align-middle mb-4">
+            <thead class="table-light">
+              <tr><th></th><th>Predicted: No Failure</th><th>Predicted: Failure</th></tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th class="table-light">Actual: No Failure</th>
+                <td class="table-success fs-5 fw-bold">{{ m.confusion_matrix[0][0] }}</td>
+                <td class="table-danger-subtle fs-5">{{ m.confusion_matrix[0][1] }}</td>
+              </tr>
+              <tr>
+                <th class="table-light">Actual: Failure</th>
+                <td class="table-danger-subtle fs-5">{{ m.confusion_matrix[1][0] }}</td>
+                <td class="table-success fs-5 fw-bold">{{ m.confusion_matrix[1][1] }}</td>
+              </tr>
+            </tbody>
+          </table>
+
+          <h6 class="text-muted">Classification Report</h6>
+          <table class="table table-sm mb-0">
+            <thead><tr><th>Class</th><th>Precision</th><th>Recall</th><th>F1</th><th>Support</th></tr></thead>
+            <tbody>
+              {% for label in ["No Failure", "Failure"] %}
+              {% set r = m.final_report[label] %}
+              <tr>
+                <td>{{ label }}</td><td>{{ pct(r.precision) }}</td><td>{{ pct(r.recall) }}</td>
+                <td>{{ pct(r["f1-score"]) }}</td><td>{{ r.support|int }}</td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Feature importance -->
+  <div class="card shadow-sm mb-4">
+    <div class="card-header bg-white fw-semibold"><i class="bi bi-bar-chart-line me-2"></i>Random Forest Feature Importance</div>
+    <div class="card-body">
+      {% set top = m.feature_importance[0].importance %}
+      {% for f in m.feature_importance %}
+      <div class="row align-items-center mb-2">
+        <div class="col-sm-4 col-md-3 small fw-semibold">{{ f.feature }}</div>
+        <div class="col-sm-8 col-md-9">
+          <div class="progress" style="height: 18px;">
+            <div class="progress-bar bg-warning text-dark" style="width: {{ (f.importance / top * 100)|round(1) }}%">
+              {{ "%.3f"|format(f.importance) }}
+            </div>
+          </div>
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+  </div>
+
+  <!-- Failures by type -->
+  <div class="card shadow-sm">
+    <div class="card-header bg-white fw-semibold"><i class="bi bi-pie-chart me-2"></i>Failures by Machine Type</div>
+    <div class="table-responsive">
+      <table class="table mb-0 align-middle">
+        <thead class="table-light"><tr><th>Type</th><th>Machines</th><th>Failures</th><th>Failure rate</th></tr></thead>
+        <tbody>
+          {% for t, d in m.dataset.by_type.items() %}
+          <tr><td class="fw-semibold">{{ t }}</td><td>{{ "{:,}".format(d.total) }}</td><td>{{ d.failures }}</td>
+              <td>{{ "%.2f"|format(d.failures / d.total * 100) }}%</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+</div>
+{% endblock %}

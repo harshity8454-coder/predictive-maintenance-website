@@ -1,0 +1,259 @@
+{% extends "base.html" %}
+{% block title %}Predictive Maintenance Dashboard{% endblock %}
+
+{% block content %}
+<header class="bg-dark text-white py-5">
+  <div class="container py-3">
+    <div class="row align-items-center">
+      <div class="col-lg-8">
+        <span class="badge text-bg-warning mb-3">AI4I Dataset · UCI ID 601</span>
+        <h1 class="display-5 fw-bold">Predictive Maintenance Dashboard</h1>
+        <p class="lead text-white-50 mb-0">
+          Machine failure prediction using a Random Forest classifier. Enter the machine's
+          sensor readings and get an instant failure probability.
+        </p>
+      </div>
+      <div class="col-lg-4 d-none d-lg-block text-center">
+        <i class="bi bi-cpu text-warning" style="font-size: 8rem;"></i>
+      </div>
+    </div>
+  </div>
+</header>
+
+<section class="py-4 ">
+  <div class="container ">
+  
+    <div class="row g-3 text-center">
+      <div class="col-6 col-md-3">
+        <div class="card shadow-sm h-100"><div class="card-body">
+          <div class="fs-3 fw-bold">{{ "{:,}".format(metrics.dataset.rows) }}</div>
+          <div class="text-muted small">Machines in Dataset</div>
+        </div></div>
+      </div>
+      <div class="col-6 col-md-3">
+        <div class="card shadow-sm h-100"><div class="card-body">
+          <div class="fs-3 fw-bold">{{ "{:,}".format(metrics.dataset.failures) }}</div>
+          <div class="text-muted small">Recorded Failures</div>
+        </div></div>
+      </div>
+      <div class="col-6 col-md-3">
+        <div class="card shadow-sm h-100"><div class="card-body">
+          <div class="fs-3 fw-bold">{{ "%.0f"|format(metrics.final_report.Failure.recall * 100) }}%</div>
+          <div class="text-muted small">Failure Recall (test set)</div>
+        </div></div>
+      </div>
+      <div class="col-6 col-md-3">
+        <div class="card shadow-sm h-100"><div class="card-body">
+          <div class="fs-3 fw-bold">{{ metrics.threshold }}</div>
+          <div class="text-muted small">Decision Threshold</div>
+        </div></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="py-4">
+  <div class="container">
+    <div class="d-flex flex-wrap justify-content-between align-items-end mb-3">
+      <div>
+        <h2 class="fw-bold mb-1">Machine Failure Prediction</h2>
+        <p class="text-muted mb-0">Adjust the sliders to match the machine's current readings.</p>
+      </div>
+      <div class="mt-2 mt-md-0">
+        <span class="small text-muted me-1">Try an example:</span>
+        <button type="button" class="btn btn-sm btn-outline-secondary example-btn"
+                data-values='{"type":"M","airTemp":300,"processTemp":310,"speed":1500,"torque":40,"toolWear":200}'>
+          Machine A
+        </button>
+        <button type="button" class="btn btn-sm btn-outline-secondary example-btn"
+                data-values='{"type":"L","airTemp":303,"processTemp":313,"speed":1200,"torque":60,"toolWear":240}'>
+          Machine B
+        </button>
+      </div>
+    </div>
+
+    <div class="row g-4">
+      <div class="col-lg-7">
+        <div class="card shadow-sm">
+          <div class="card-header bg-white fw-semibold"><i class="bi bi-sliders me-2"></i>Sensor Inputs</div>
+          <div class="card-body">
+            <form id="predictForm">
+
+              <div class="mb-4">
+                <label for="type" class="form-label fw-semibold">Machine Type</label>
+                <select id="type" class="form-select">
+                  <option value="L">L – Low quality</option>
+                  <option value="M" selected>M – Medium quality</option>
+                  <option value="H">H – High quality</option>
+                </select>
+              </div>
+
+              {% set sliders = [
+                ("airTemp", "Air Temperature", 295, 305, 0.1, 300, "K"),
+                ("processTemp", "Process Temperature", 305, 315, 0.1, 310, "K"),
+                ("speed", "Rotational Speed", 1000, 3000, 10, 1500, "rpm"),
+                ("torque", "Torque", 3, 80, 0.5, 40, "Nm"),
+                ("toolWear", "Tool Wear", 0, 250, 5, 100, "min")
+              ] %}
+              {% for id, label, lo, hi, step, val, unit in sliders %}
+              <div class="mb-4">
+                <div class="d-flex justify-content-between">
+                  <label for="{{ id }}" class="form-label fw-semibold">{{ label }}</label>
+                  <span class="badge text-bg-secondary"><span id="{{ id }}Val">{{ val }}</span> {{ unit }}</span>
+                </div>
+                <input type="range" class="form-range" id="{{ id }}"
+                       min="{{ lo }}" max="{{ hi }}" step="{{ step }}" value="{{ val }}" data-default="{{ val }}">
+                <div class="d-flex justify-content-between small text-muted"><span>{{ lo }}</span><span>{{ hi }}</span></div>
+              </div>
+              {% endfor %}
+
+              <div class="d-grid gap-2 d-sm-flex">
+                <button type="submit" class="btn btn-success btn-lg flex-fill" id="submitBtn">
+                  <i class="bi bi-check-circle me-1"></i>Predict Machine Failure
+                </button>
+                <button type="button" class="btn btn-outline-secondary btn-lg" id="resetBtn">
+                  <i class="bi bi-arrow-counterclockwise"></i> Reset
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      </div>
+
+      <div class="col-lg-5">
+        <div class="card shadow-sm h-100">
+          <div class="card-header bg-white fw-semibold"><i class="bi bi-clipboard-data me-2"></i>Prediction Result</div>
+          <div class="card-body d-flex flex-column justify-content-center">
+
+            <div class="text-center text-muted py-5" id="placeholder">
+              <i class="bi bi-hourglass-split display-4 d-block mb-2"></i>
+              Submit the form to see the prediction.
+            </div>
+
+            <div id="errorBox" class="alert alert-warning d-none"></div>
+
+            <div id="resultBox" class="d-none">
+              <div id="resultAlert" class="alert text-center mb-4" role="alert">
+                <i id="resultIcon" class="bi display-4 d-block mb-2"></i>
+                <h4 class="alert-heading mb-0" id="resultText"></h4>
+              </div>
+
+              <div class="d-flex justify-content-between mb-1">
+                <span class="fw-semibold">Failure Probability</span>
+                <span class="fw-bold" id="probText"></span>
+              </div>
+              <div class="progress position-relative mb-3" style="height: 22px;">
+                <div id="probBar" class="progress-bar" role="progressbar" style="width: 0%"></div>
+                <div class="position-absolute top-0 bottom-0 border-start border-2 border-dark"
+                     style="left: {{ metrics.threshold * 100 }}%;" title="Threshold {{ metrics.threshold }}"></div>
+              </div>
+              <div class="small text-muted mb-3">
+                The dark line marks the {{ metrics.threshold }} decision threshold.
+              </div>
+
+              <ul class="list-group list-group-flush small">
+                <li class="list-group-item d-flex justify-content-between">
+                  <span>Classification Threshold</span><span class="fw-semibold">{{ metrics.threshold }}</span>
+                </li>
+                <li class="list-group-item d-flex justify-content-between">
+                  <span>Model</span><span class="fw-semibold">Random Forest (200 trees)</span>
+                </li>
+              </ul>
+            </div>
+
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  const THRESHOLD = {{ metrics.threshold }};
+  const ids = ["airTemp", "processTemp", "speed", "torque", "toolWear"];
+
+  // live slider values
+  ids.forEach(id => {
+    const el = document.getElementById(id);
+    el.addEventListener("input", () => document.getElementById(id + "Val").textContent = el.value);
+  });
+
+  function setValues(v) {
+    document.getElementById("type").value = v.type;
+    ids.forEach(id => {
+      document.getElementById(id).value = v[id];
+      document.getElementById(id + "Val").textContent = v[id];
+    });
+  }
+
+  function clearResult() {
+    document.getElementById("resultBox").classList.add("d-none");
+    document.getElementById("errorBox").classList.add("d-none");
+    document.getElementById("placeholder").classList.remove("d-none");
+  }
+
+  document.getElementById("resetBtn").addEventListener("click", () => {
+    const d = { type: "M" };
+    ids.forEach(id => d[id] = document.getElementById(id).dataset.default);
+    setValues(d);
+    clearResult();
+  });
+
+  document.querySelectorAll(".example-btn").forEach(btn =>
+    btn.addEventListener("click", () => setValues(JSON.parse(btn.dataset.values)))
+  );
+
+  document.getElementById("predictForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const btn = document.getElementById("submitBtn");
+    const payload = { type: document.getElementById("type").value };
+    ids.forEach(id => payload[id] = parseFloat(document.getElementById(id).value));
+
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span>Predicting...';
+
+    try {
+      const res = await fetch("/predict", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload)
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Prediction failed.");
+      showResult(data.probability);
+    } catch (err) {
+      document.getElementById("placeholder").classList.add("d-none");
+      document.getElementById("resultBox").classList.add("d-none");
+      const box = document.getElementById("errorBox");
+      box.textContent = err.message;
+      box.classList.remove("d-none");
+    } finally {
+      btn.disabled = false;
+      btn.innerHTML = '<i class="bi bi-check-circle me-1"></i>Predict Machine Failure';
+    }
+  });
+
+  function showResult(p) {
+    const failed = p >= THRESHOLD;
+    const pct = (p * 100).toFixed(2);
+
+    document.getElementById("placeholder").classList.add("d-none");
+    document.getElementById("errorBox").classList.add("d-none");
+    document.getElementById("resultBox").classList.remove("d-none");
+
+    document.getElementById("resultAlert").className =
+      "alert text-center mb-4 " + (failed ? "alert-danger" : "alert-success");
+    document.getElementById("resultIcon").className =
+      "bi display-4 d-block mb-2 " + (failed ? "bi-exclamation-triangle-fill" : "bi-check-circle-fill");
+    document.getElementById("resultText").textContent =
+      failed ? "WARNING: Machine Failure Predicted!" : "Machine Condition: Normal";
+
+    document.getElementById("probText").textContent = pct + "%";
+    const bar = document.getElementById("probBar");
+    bar.style.width = pct + "%";
+    bar.className = "progress-bar " + (failed ? "bg-danger" : "bg-success");
+  }
+</script>
+{% endblock %}
